@@ -9,12 +9,12 @@ import { Input } from "@/components/ui/input"
 import { Header } from "@/components/header"
 import { Pagination } from "@/components/pagination"
 import { useAppStore } from "@/lib/store"
-import { getUserItemsPaginated, getUserItemsCount, getUserItemsCountByStatus } from "@/lib/supabase"
+import { getUserItemsPaginated, getUserItemsCount, getUserItemsCountByStatus } from "@/lib/db-api"
 import itemsData from "@/lib/avakin_itens_coins_presenteaveis.json"
 import Image from "next/image"
 import { cn } from "@/lib/utils"
 import type { Item } from "@/lib/types"
-import type { UserItem } from "@/lib/supabase"
+import type { UserItem } from "@/lib/db-api"
 
 const ITEMS_PER_PAGE = 50
 

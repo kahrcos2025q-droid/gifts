@@ -19,7 +19,7 @@ import {
 import { useAppStore } from "@/lib/store"
 import { sendGifts } from "@/lib/api"
 import type { GiftResponse } from "@/lib/types"
-import { markItemStatus } from "@/lib/supabase"
+import { markItemStatus } from "@/lib/db-api"
 
 interface CartSheetProps {
   open: boolean
@@ -71,7 +71,7 @@ export function CartSheet({ open, onOpenChange }: CartSheetProps) {
         setBalance(response.detalhes.saldo_chave_restante)
       }
 
-      // Save items to Supabase and local store based on result
+      // Save items to DB API and local store based on result
       if (response.detalhes?.resultados) {
         for (const resultado of response.detalhes.resultados) {
           // Skip rate limit errors - they are temporary (24h)

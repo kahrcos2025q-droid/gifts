@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useAppStore } from "@/lib/store"
-import { getUserItems } from "@/lib/supabase"
+import { getUserItems } from "@/lib/db-api"
 import { toast } from "sonner"
 
 export interface FriendCodeModalRef {

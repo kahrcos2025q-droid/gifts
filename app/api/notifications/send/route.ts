@@ -1,18 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
+import { DB_API_BASE, getDbApiHeaders } from '@/lib/db-api-server'
 
 const ADMIN_KEY = 'i20v20a20d20@avkngifts'
 
-function getSupabase() {
-  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  
-  if (!url || !key) {
-    throw new Error('Supabase URL or Key not configured')
-  }
-  
-  return createClient(url, key)
+interface PushSubscriptionRecord {
+  id: string
+  endpoint: string
+  p256dh: string
+  auth: string
+  user_agent: string | null
+  created_at: string
+  last_used?: string
 }
 
 function configureWebPush() {
@@ -23,8 +22,28 @@ function configureWebPush() {
   )
 }
 
+async function fetchAllSubscriptions(): Promise<{
+  subscriptions: PushSubscriptionRecord[]
+  count: number
+}> {
+  const response = await fetch(`${DB_API_BASE}/api/push-subscriptions`, {
+    headers: getDbApiHeaders(),
+    cache: 'no-store',
+  })
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '')
+    throw new Error(`DB API error (${response.status}): ${detail}`)
+  }
+
+  const data = await response.json()
+  return {
+    subscriptions: data.subscriptions || [],
+    count: data.count ?? (data.subscriptions?.length || 0),
+  }
+}
+
 export async function POST(request: NextRequest) {
-  const supabase = getSupabase()
   configureWebPush()
   try {
     // Check admin key from header or body
@@ -41,12 +60,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Title and message required' }, { status: 400 })
     }
 
-    // Get all subscriptions
-    const { data: subscriptions, error } = await supabase
-      .from('push_subscriptions')
-      .select('*')
-
-    if (error) {
+    // Get all subscriptions from Python DB API
+    let subscriptions: PushSubscriptionRecord[] = []
+    try {
+      const result = await fetchAllSubscriptions()
+      subscriptions = result.subscriptions
+    } catch (error) {
       console.error('Error fetching subscriptions:', error)
       return NextResponse.json({ error: 'Failed to fetch subscriptions' }, { status: 500 })
     }
@@ -58,7 +77,7 @@ export async function POST(request: NextRequest) {
     const payload = JSON.stringify({
       title,
       body: message,
-      url: url || '/'
+      url: url || '/',
     })
 
     let sent = 0
@@ -73,8 +92,8 @@ export async function POST(request: NextRequest) {
             endpoint: sub.endpoint,
             keys: {
               p256dh: sub.p256dh,
-              auth: sub.auth
-            }
+              auth: sub.auth,
+            },
           },
           payload
         )
@@ -93,17 +112,20 @@ export async function POST(request: NextRequest) {
 
     // Clean up invalid subscriptions
     if (failedEndpoints.length > 0) {
-      await supabase
-        .from('push_subscriptions')
-        .delete()
-        .in('endpoint', failedEndpoints)
+      await fetch(`${DB_API_BASE}/api/push-subscriptions`, {
+        method: 'DELETE',
+        headers: getDbApiHeaders(),
+        body: JSON.stringify({ endpoints: failedEndpoints }),
+      }).catch((err) => {
+        console.error('Error cleaning up failed subscriptions:', err)
+      })
     }
 
-    return NextResponse.json({ 
-      sent, 
-      failed, 
+    return NextResponse.json({
+      sent,
+      failed,
       total: subscriptions.length,
-      cleaned: failedEndpoints.length 
+      cleaned: failedEndpoints.length,
     })
   } catch (err) {
     console.error('Send notification error:', err)
@@ -113,7 +135,6 @@ export async function POST(request: NextRequest) {
 
 // Get subscriber list and count
 export async function GET(request: NextRequest) {
-  const supabase = getSupabase()
   try {
     // Check admin key from header or query param
     const adminKeyHeader = request.headers.get('x-admin-key')
@@ -124,20 +145,23 @@ export async function GET(request: NextRequest) {
     }
 
     // Get all subscriptions with details
-    const { data: subscriptions, error, count } = await supabase
-      .from('push_subscriptions')
-      .select('id, endpoint, user_agent, created_at', { count: 'exact' })
-      .order('created_at', { ascending: false })
+    try {
+      const { subscriptions, count } = await fetchAllSubscriptions()
+      const sanitized = subscriptions.map((sub) => ({
+        id: sub.id,
+        endpoint: sub.endpoint,
+        user_agent: sub.user_agent,
+        created_at: sub.created_at,
+      }))
 
-    if (error) {
+      return NextResponse.json({
+        subscriptions: sanitized,
+        count,
+      })
+    } catch (error) {
       console.error('Error fetching subscriptions:', error)
       return NextResponse.json({ error: 'Failed to fetch subscriptions' }, { status: 500 })
     }
-
-    return NextResponse.json({ 
-      subscriptions: subscriptions || [],
-      count: count || 0 
-    })
   } catch (err) {
     console.error('Fetch error:', err)
     return NextResponse.json({ error: 'Internal error' }, { status: 500 })

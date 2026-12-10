@@ -1,26 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
-
-function getSupabase() {
-  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
-  // Usa service role key para bypassar RLS completamente
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-
-  if (!url || !key) {
-    throw new Error(
-      `Supabase not configured. URL: ${url ? 'OK' : 'MISSING'}, SERVICE_ROLE_KEY: ${key ? 'OK' : 'MISSING'}`
-    )
-  }
-
-  return createClient(url, key, {
-    auth: { persistSession: false }
-  })
-}
+import { DB_API_BASE, getDbApiHeaders } from '@/lib/db-api-server'
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = getSupabase()
-
     const body = await request.json()
     const { subscription } = body
 
@@ -29,47 +11,25 @@ export async function POST(request: NextRequest) {
     }
 
     const userAgent = request.headers.get('user-agent') || 'unknown'
-    const now = new Date().toISOString()
 
-    // Tenta inserir primeiro
-    const { error: insertError } = await supabase
-      .from('push_subscriptions')
-      .insert({
-        endpoint:   subscription.endpoint,
-        p256dh:     subscription.keys.p256dh,
-        auth:       subscription.keys.auth,
+    const response = await fetch(`${DB_API_BASE}/api/push-subscriptions`, {
+      method: 'POST',
+      headers: getDbApiHeaders(),
+      body: JSON.stringify({
+        endpoint: subscription.endpoint,
+        p256dh: subscription.keys.p256dh,
+        auth: subscription.keys.auth,
         user_agent: userAgent,
-        last_used:  now,
-        created_at: now,
-      })
+      }),
+    })
 
-    if (insertError) {
-      // Se já existe (unique violation code 23505), faz update
-      if (insertError.code === '23505') {
-        const { error: updateError } = await supabase
-          .from('push_subscriptions')
-          .update({
-            p256dh:     subscription.keys.p256dh,
-            auth:       subscription.keys.auth,
-            user_agent: userAgent,
-            last_used:  now,
-          })
-          .eq('endpoint', subscription.endpoint)
-
-        if (updateError) {
-          console.error('Error updating subscription:', updateError)
-          return NextResponse.json(
-            { error: 'Failed to update subscription', detail: updateError.message },
-            { status: 500 }
-          )
-        }
-      } else {
-        console.error('Error inserting subscription:', insertError)
-        return NextResponse.json(
-          { error: 'Failed to save subscription', detail: insertError.message },
-          { status: 500 }
-        )
-      }
+    if (!response.ok) {
+      const detail = await response.text().catch(() => 'unknown')
+      console.error('Error saving subscription via DB API:', response.status, detail)
+      return NextResponse.json(
+        { error: 'Failed to save subscription', detail },
+        { status: 500 }
+      )
     }
 
     return NextResponse.json({ success: true })
@@ -84,7 +44,6 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const supabase = getSupabase()
     const body = await request.json()
     const { endpoint } = body
 
@@ -92,13 +51,15 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Endpoint required' }, { status: 400 })
     }
 
-    const { error } = await supabase
-      .from('push_subscriptions')
-      .delete()
-      .eq('endpoint', endpoint)
+    const response = await fetch(`${DB_API_BASE}/api/push-subscriptions`, {
+      method: 'DELETE',
+      headers: getDbApiHeaders(),
+      body: JSON.stringify({ endpoint }),
+    })
 
-    if (error) {
-      console.error('Error deleting subscription:', error)
+    if (!response.ok) {
+      const detail = await response.text().catch(() => 'unknown')
+      console.error('Error deleting subscription via DB API:', response.status, detail)
       return NextResponse.json({ error: 'Failed to delete' }, { status: 500 })
     }
 

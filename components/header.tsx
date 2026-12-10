@@ -12,7 +12,7 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { NotificationBell } from "@/components/notification-bell"
 import { useAppStore } from "@/lib/store"
 import { getBalance } from "@/lib/api"
-import { getUserItems } from "@/lib/supabase"
+import { getUserItems } from "@/lib/db-api"
 import { toast } from "sonner"
 
 interface HeaderProps {
